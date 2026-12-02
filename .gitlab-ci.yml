@@ -1,17 +1,33 @@
-# Phase 0: secret scanning only. Full pipeline arrives in Phase 2.
-
 stages:
   - secrets
+  - sast
+  - deps
+  - test
+  - build
+  - sbom
+  - image-scan
+  - sign
+  - publish
 
 workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
     - if: $CI_COMMIT_BRANCH
+
+default:
+  image: alpine:3.22.2@sha256:4b7ce07002c69e8f3d704a9c5d6fd3053be500b7f1c69fc0d80990c2ad8dd412
+  interruptible: true
+
+.placeholder:
+  script:
+    - echo "$CI_JOB_STAGE not implemented yet"
 
 gitleaks:
   stage: secrets
   image:
-    name: zricethezav/gitleaks:v8.30.1
+    name: zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
     entrypoint: [""]
   variables:
     GIT_DEPTH: 0   # full history, so secrets in older commits are found too
@@ -22,3 +38,35 @@ gitleaks:
     paths:
       - gitleaks-report.json
     expire_in: 30 days
+
+semgrep:
+  stage: sast
+  extends: .placeholder
+
+trivy-fs:
+  stage: deps
+  extends: .placeholder
+
+unit-test:
+  stage: test
+  extends: .placeholder
+
+build-image:
+  stage: build
+  extends: .placeholder
+
+sbom:
+  stage: sbom
+  extends: .placeholder
+
+trivy-image:
+  stage: image-scan
+  extends: .placeholder
+
+cosign-sign:
+  stage: sign
+  extends: .placeholder
+
+publish:
+  stage: publish
+  extends: .placeholder
