@@ -41,7 +41,16 @@ gitleaks:
 
 semgrep:
   stage: sast
-  extends: .placeholder
+  image:
+    name: semgrep/semgrep:1.148.0@sha256:e6412b2246619ab86140a44b96d9a4b12be2ed845c24f95b628922e5f86d14a1
+    entrypoint: [""]
+  script:
+    - semgrep scan --metrics=off --no-git-ignore --config p/java --config p/secrets --config security/semgrep/ --severity ERROR --error --json --output semgrep-report.json .
+  artifacts:
+    when: always
+    paths:
+      - semgrep-report.json
+    expire_in: 30 days
 
 trivy-fs:
   stage: deps

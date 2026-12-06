@@ -1,0 +1,17 @@
+rules:
+  - id: no-floating-point-money
+    message: Use long minor units for money; floating-point types are forbidden in dev.tally.
+    languages: [java]
+    severity: ERROR
+    paths:
+      include:
+        - '**/dev/tally/**/*.java'
+    patterns:
+      - pattern-either:
+          - pattern: $R $M(..., $T $V, ...) { ... }
+          - pattern: $T $V;
+          - pattern: $T $V = $X;
+      - metavariable-regex:
+          metavariable: $T
+          regex: '^(double|float|Double|Float)$'
+      - focus-metavariable: $V
