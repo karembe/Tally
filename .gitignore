@@ -41,3 +41,4 @@ plan/
 # Local CI
 .gitlab-ci-local/
 gitleaks-report.json
+semgrep-report.json
