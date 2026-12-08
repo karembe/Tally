@@ -62,9 +62,43 @@ trivy-fs:
     - cp security/maven-settings.xml "$HOME/.m2/settings.xml"
     - sh scripts/trivy-deps.sh
 
-unit-test:
+.maven-test:
   stage: test
-  extends: .placeholder
+  script:
+    - ./app/mvnw -B -f app clean verify
+  artifacts:
+    when: always
+    paths:
+      - app/target/surefire-reports/TEST-*.xml
+    reports:
+      junit: app/target/surefire-reports/TEST-*.xml
+
+unit-test-local:
+  extends: .maven-test
+  inherit:
+    default: [interruptible]
+  rules:
+    - if: '$TALLY_LOCAL_CI == "true"'
+  before_script:
+    - export DOCKER_HOST="unix://$HOME/.rd/docker.sock"
+    - export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+    - test -S "$HOME/.rd/docker.sock"
+
+unit-test:
+  extends: .maven-test
+  rules:
+    - if: '$TALLY_LOCAL_CI == "true"'
+      when: never
+    - when: on_success
+  image: eclipse-temurin:21-jdk@sha256:8ad118b146aa92da815b576441acd6b42b38236797ad0b6edc8c200b85bb0734
+  services:
+    - name: docker:29.5.3-dind@sha256:7278248384185bcbb54c7a76b2f0a7d354c4aac920605cc1ab48968d961052fb
+      alias: docker
+  variables:
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_CERTDIR: /certs
+    DOCKER_TLS_VERIFY: "1"
+    DOCKER_CERT_PATH: /certs/client
 
 build-image:
   stage: build

@@ -1,5 +1,6 @@
 package dev.tally;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.Test;
@@ -20,6 +21,14 @@ class DatabasePermissionsTest extends IntegrationTest {
         assertDenied("delete from ledger_entries");
         assertDenied("truncate ledger_events");
         assertDenied("delete from accounts");
+    }
+
+    @Test
+    void verifierCanReadBalancesButCannotWriteThem() {
+        assertThat(jdbc.sql("select has_table_privilege('tally_verifier', 'accounts', 'SELECT')")
+                .query(Boolean.class).single()).isTrue();
+        assertThat(jdbc.sql("select has_table_privilege('tally_verifier', 'accounts', 'INSERT,UPDATE,DELETE,TRUNCATE')")
+                .query(Boolean.class).single()).isFalse();
     }
 
     private void assertDenied(String sql) {

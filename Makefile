@@ -38,7 +38,7 @@ hooks:
 	pre-commit install
 
 ci:
-	gitlab-ci-local --privileged
+	gitlab-ci-local --privileged --shell-executor-no-image --shell-isolation --variable TALLY_LOCAL_CI=true
 
 db:
 	docker compose up -d --wait db
