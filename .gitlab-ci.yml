@@ -80,9 +80,8 @@ unit-test-local:
   rules:
     - if: '$TALLY_LOCAL_CI == "true"'
   before_script:
-    - export DOCKER_HOST="unix://$HOME/.rd/docker.sock"
-    - export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
-    - test -S "$HOME/.rd/docker.sock"
+    - DOCKER_HOST=$(docker context inspect "${DOCKER_CONTEXT:-default}" --format '{{.Endpoints.docker.Host}}')
+    - export DOCKER_HOST
 
 unit-test:
   extends: .maven-test

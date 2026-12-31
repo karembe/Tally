@@ -4,11 +4,11 @@ ns=tally; port=18383; base=http://127.0.0.1:$port; run=$RANDOM$RANDOM
 fail() { echo "FAIL: $*"; exit 1; }
 json() { python3 -I -c "import sys,json; print(json.load(sys.stdin)$1)"; }
 
-kubectl -n $ns port-forward svc/tally $port:8181 >/dev/null 2>&1 &
+kubectl --context k3d-tally -n $ns port-forward svc/tally $port:8181 >/dev/null 2>&1 &
 pf=$!; trap 'kill $pf 2>/dev/null' EXIT
 for _ in $(seq 1 30); do curl -fs "$base/actuator/health" >/dev/null 2>&1 && break; sleep 1; done
 curl -fs "$base/actuator/health" >/dev/null || fail "app not reachable"
-admin=$(kubectl -n $ns get secret tally-admin -o jsonpath='{.data.token}' | base64 -d)
+admin=$(kubectl --context k3d-tally -n $ns get secret tally-admin -o jsonpath='{.data.token}' | base64 -d)
 
 post() { curl -s -w '\n%{http_code}' -X POST "$base$1" -H 'Content-Type: application/json' "${@:3}" -d "$2"; }
 body() { sed '$d'; }
