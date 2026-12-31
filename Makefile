@@ -7,7 +7,7 @@ REGISTRY_IMAGE := registry:2.8.3@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6
 TOOLS := java mvn go docker kubectl helm k3d terraform ansible gitleaks semgrep trivy syft cosign \
          kyverno argocd k6 pre-commit gitlab-ci-local awslocal
 
-.PHONY: help check-tools check check-teardown check-deploy-context ci hooks db run test registry cluster cluster-down up down smoke load deploy demo
+.PHONY: help check-tools check check-teardown check-deploy-context check-ci-snapshot ci hooks db run test registry cluster cluster-down up down smoke load deploy demo
 
 help:
 	@echo "Tally"
@@ -36,7 +36,7 @@ check-tools:
 hooks:
 	pre-commit install
 
-check: check-teardown check-deploy-context ci
+check: check-teardown check-deploy-context check-ci-snapshot ci
 
 check-teardown:
 	@set -e; stub=$$(mktemp -d); trap 'rm -rf "$$stub"' EXIT; \
@@ -49,8 +49,11 @@ check-teardown:
 check-deploy-context:
 	@bash scripts/tests/deploy-context.sh
 
+check-ci-snapshot:
+	@bash scripts/tests/ci-snapshot.sh
+
 ci:
-	gitlab-ci-local --privileged --shell-executor-no-image --shell-isolation --variable TALLY_LOCAL_CI=true --variable "DOCKER_CONTEXT=$$DOCKER_CONTEXT"
+	bash scripts/ci.sh
 
 db:
 	docker compose up -d --wait db

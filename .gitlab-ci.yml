@@ -32,7 +32,7 @@ gitleaks:
   variables:
     GIT_DEPTH: 0   # full history, so secrets in older commits are found too
   script:
-    - gitleaks git --redact --verbose --report-format json --report-path gitleaks-report.json .
+    - sh scripts/gitleaks-scan.sh
   artifacts:
     when: always
     paths:
