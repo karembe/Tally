@@ -2,7 +2,11 @@
 
 ## CI integration tests
 
-Start the default Docker engine and run `make ci`. Set `DOCKER_CONTEXT` to use a different context. The local test job gets the endpoint from `docker context inspect` and passes it to Testcontainers as `DOCKER_HOST`. Surefire writes JUnit XML under `app/target/surefire-reports/`. Run `make check` to also verify teardown failure handling.
+Start the default Docker engine and provision the matching local signing key as described below, then run `make ci`. Set `DOCKER_CONTEXT` to use a different context. The local test job gets the endpoint from `docker context inspect` and passes it to Testcontainers as `DOCKER_HOST`. Surefire writes JUnit XML under `app/target/surefire-reports/`.
+
+From a clean checkout with Python 3 available, run `make check`. It stops at the first failure and includes the local script checks, image scanner rejection cases and negative tests for both attack drills.
+
+Phase 3 is complete. The Docker-backed `make check` passed all 12 app tests, published the `main` image and verified its signature and SBOM attestation by digest. Both drills were blocked (2/2). `gitleaks` blocked A01 and `trivy-fs` blocked A03.
 
 `make ci` runs `make buildkit` to start the local registry and rootless BuildKit. The Docker host needs the `rootlesskit` AppArmor profile loaded. BuildKit listens on the `tally-ci` Docker network without a published port and uses a cache with a 3 GB garbage collection target. Use this network for trusted local jobs.
 
@@ -26,7 +30,9 @@ Both Trivy jobs share the `tally-ci-cache` volume. Trivy refreshes the vulnerabi
 
 ### Image signing
 
-Run `make signing-key` once. It writes the private key and a random password to `.signing/`, which Git ignores, and the public key to `security/cosign.pub`. Commit only the public key. The command never replaces an existing key. Back up `.signing/` somewhere safe and copy it to each checkout that signs, keeping mode 700 on the directory and 600 on the files. To rotate the key, remove both `.signing/` and `security/cosign.pub`, then run it again. Older signatures stop verifying.
+With the tracked `security/cosign.pub`, provision the corresponding private key and password in the ignored `.signing/` directory as `cosign.key` and `cosign.password`. Use mode 700 on the directory and 600 on both files. Run `make signing-ready` to check provisioning.
+
+To rotate the signing key, back up `.signing/` and `security/cosign.pub` securely. Keep the old public key to verify older signatures. After verifying the backup, remove `.signing/` and `security/cosign.pub`, then run `make signing-key`. It refuses to overwrite existing keys. Commit only the new public key.
 
 `SIGNING_DIR` can select another directory inside `.signing/`. Every other path is refused.
 
@@ -46,11 +52,10 @@ CI jobs receive no signing variables or files. The local test job still runs as 
 
 ### Attacks
 
-`make attack` runs every attack in the `ATTACKS` list and prints how many were blocked. Each one adds a bad change to a temporary clone, runs `make ci-attack` on it with a clean environment, and passes only if the job in `expected.yaml` is the single failed job and its log reports the expected rule on that change. Your checkout does not change.
+`make attack` runs A01 and A03 in separate temporary clones. Each drill passes when its expected job is the sole failure and the job log contains evidence tied to the injection. The runner removes the clones and saves the logs and `result.yaml` for each successful drill under `ci-output/attacks/`.
 
-A01 commits a random fake GitHub token, and gitleaks must block it. Redacted logs, reports and `result.yaml` are kept in `ci-output/attacks/A01-secret/`.
-
-To add an attack, create `attacks/<name>/` with `run.sh`, `expected.yaml` and `cleanup.sh`, then add the name to `ATTACKS` in the `Makefile`. `run.sh` receives the clone path and prints text that identifies its change in the job log.
+- A01 adds a random fake GitHub token. The check requires a redacted `github-pat` finding from `gitleaks` for the injected file and commit.
+- A03 adds `org.apache.logging.log4j:log4j-core:2.14.1` to the clone's `app/pom.xml`. The check requires `trivy-fs` to report CVE-2021-44228 for that package and version in the Maven scan.
 
 ### Image publishing
 

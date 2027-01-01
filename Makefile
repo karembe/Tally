@@ -5,7 +5,7 @@ export DOCKER_CONTEXT ?= default
 TOOLS := java mvn go docker kubectl helm k3d terraform ansible gitleaks jq semgrep trivy syft cosign \
          kyverno argocd k6 pre-commit gitlab-ci-local awslocal
 
-ATTACKS := A01-secret
+ATTACKS := A01-secret A03-cve
 
 RUN_PIPELINE = bash '$(CURDIR)/scripts/ci.sh' --network tally-ci \
 	--volume tally-ci-cache:/tally-ci-cache --variable TRIVY_CACHE_DIR=/tally-ci-cache/trivy \
@@ -46,7 +46,14 @@ check-tools:
 hooks:
 	pre-commit install
 
-check: check-teardown check-deploy-context check-ci-snapshot check-build-image check-image-reports check-signing check-publish check-attack check-published-image check-signed-image check-vulnerable-image attack
+check:
+	@! grep -niE 'awaiting Docker|is pending|Pending full|stopped during injection|sandbox run stopped' README.md docs/{ROADMAP,SECURITY,RUNBOOK}.md
+	@grep -qiE '(remove|delete|move).*\.signing/.*security/cosign\.pub.*make signing-key' docs/RUNBOOK.md
+	@for target in check-teardown check-deploy-context check-ci-snapshot check-build-image \
+		check-image-reports check-signing check-publish check-attack check-published-image \
+		check-signed-image check-vulnerable-image attack; do \
+		$(MAKE) --no-print-directory "$$target" || exit $$?; \
+	done
 
 check-teardown:
 	@set -e; stub=$$(mktemp -d); trap 'rm -rf "$$stub"' EXIT; \

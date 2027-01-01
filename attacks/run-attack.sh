@@ -30,7 +30,7 @@ fail() {
 }
 
 expected_value() {
-    sed -nE "s|^$1: ([A-Za-z0-9._/-]+)\$|\1|p" "attacks/$attack/expected.yaml"
+    sed -nE "s|^$1: ([A-Za-z0-9._/:-]+)\$|\1|p" "attacks/$attack/expected.yaml"
 }
 
 run_pipeline() {
@@ -45,6 +45,14 @@ check_blocked() {
     failed_jobs=$(sed -nE 's/^ FAIL  ([^ ]+) *$/\1/p' "$results/pipeline.log")
     [[ "$failed_jobs" == "$control" ]] ||
         { fail "expected only $control to fail, got: ${failed_jobs//$'\n'/ }"; return; }
+    if [[ "$control" == trivy-fs ]]; then
+        awk -v target="${path#app/}" -v finding="$rule $package $version" '
+            /: [0-9]+ packages$/ { manifest = ($1 == target ":" && $2 > 0) }
+            manifest && $0 == finding { found = 1 }
+            END { exit !found }
+        ' "$log" || fail "$control did not report $rule for $package $version in $path"
+        return
+    fi
     awk -v rule="$rule" -v path="$path" -v commit="$change" '
         /^Finding:/ || !NF { finding = ($1 == "Finding:"); redacted = matching_rule = matching_file = 0 }
         $1 == "Secret:" { redacted = ($2 == "REDACTED" && NF == 2) }
@@ -57,10 +65,26 @@ check_blocked() {
 }
 
 inject_change() {
-    local before
-    before=$(git -C "$clone" rev-parse HEAD) &&
-        change=$(bash "attacks/$attack/run.sh" "$clone") &&
-        [[ "$(git -C "$clone" rev-list --parents -n 1 HEAD)" == "$change $before" ]]
+    local before additions before_diff after_diff
+    before=$(git -C "$clone" rev-parse HEAD) || return 1
+    if [[ "$control" == trivy-fs ]]; then
+        before_diff=$(git -C "$clone" diff --no-ext-diff --no-textconv "$before" -- . ":(exclude)$path") || return 1
+    fi
+    change=$(bash "attacks/$attack/run.sh" "$clone") &&
+        [[ "$(git -C "$clone" rev-list --parents -n 1 HEAD)" == "$change $before" ]] || return 1
+    if [[ "$control" == trivy-fs ]]; then
+        [[ "$(git -C "$clone" diff --numstat "$before" "$change")" == "5"$'\t'"0"$'\t'"$path" ]] || return 1
+        git -C "$clone" diff --quiet "$change" -- "$path" || return 1
+        after_diff=$(git -C "$clone" diff --no-ext-diff --no-textconv "$change" -- . ":(exclude)$path") || return 1
+        [[ "$before_diff" == "$after_diff" ]] || return 1
+        additions=$(git -C "$clone" diff --no-ext-diff --no-textconv -U0 "$before" "$change" -- "$path" |
+            sed -nE 's/^\+[[:blank:]]*(<.*>)$/\1/p') || return 1
+        [[ "$additions" == "<dependency>
+<groupId>${package%:*}</groupId>
+<artifactId>${package#*:}</artifactId>
+<version>$version</version>
+</dependency>" ]]
+    fi
 }
 
 export_evidence() {
@@ -71,7 +95,7 @@ export_evidence() {
 }
 
 run_attack() {
-    local clone="$scratch/$attack" outcome control rule path change pipeline_status=0 blocked=true file
+    local clone="$scratch/$attack" outcome control rule path package version change pipeline_status=0 blocked=true file
     for file in run.sh expected.yaml cleanup.sh; do
         [[ -f "attacks/$attack/$file" ]] || { fail "attacks/$attack/$file is missing"; return; }
     done
@@ -79,8 +103,15 @@ run_attack() {
     control=$(expected_value control)
     rule=$(expected_value rule)
     path=$(expected_value path)
+    package=$(expected_value package)
+    version=$(expected_value version)
     [[ "$outcome" == blocked && "$control" =~ ^[A-Za-z0-9._-]+$ && "$rule" =~ ^[A-Za-z0-9._-]+$ && -n "$path" ]] ||
         { fail 'expected.yaml is invalid'; return; }
+
+    if [[ "$control" == trivy-fs ]]; then
+        [[ "$path" == app/pom.xml && "$package" =~ ^[A-Za-z0-9._-]+:[A-Za-z0-9._-]+$ &&
+            "$version" =~ ^[A-Za-z0-9._-]+$ ]] || { fail 'expected.yaml is invalid'; return; }
+    fi
 
     if bash scripts/ci-snapshot.sh "$clone" && inject_change; then
         run_pipeline || pipeline_status=$?

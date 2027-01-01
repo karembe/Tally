@@ -8,15 +8,17 @@ unset CI_BRANCH TALLY_ATTACK ATTACKS MAKEFLAGS MFLAGS "${!COSIGN_@}" "${!SIGNING
 export GIT_OPTIONAL_LOCKS=0
 project="$scratch/project"
 evidence=ci-output/attacks/A01-secret
-mkdir -p "$project" "$scratch"/{bin,runs}
+mkdir -p "$project/app" "$scratch"/{bin,runs}
 cp -r "$root/scripts" "$root/attacks" "$root/Makefile" "$root/.gitignore" "$project/"
+cp "$root/app/pom.xml" "$root/app/.gitattributes" "$project/app/"
 cd "$project"
+printf '@echo off\n' > app/mvnw.cmd
 
 cat > scripts/ci-resources.sh <<STUB
 test "\$PWD" = "$project" && test ! -e "$scratch/engine-down"
 STUB
 cat > .gitlab-ci.yml <<'PIPELINE'
-stages: [secrets, sast]
+stages: [secrets, sast, deps]
 gitleaks:
   stage: secrets
   script:
@@ -27,7 +29,17 @@ gitleaks:
 semgrep:
   stage: sast
   script: ["true"]
+trivy-fs:
+  stage: deps
+  script:
+    - grep -q log4j-core app/pom.xml || exit 0
+    - cat trivy-fixture.txt
+    - exit 1
 PIPELINE
+cat > trivy-fixture.txt <<'EOF'
+pom.xml: 42 packages
+CVE-2021-44228 org.apache.logging.log4j:log4j-core 2.14.1
+EOF
 real_runner=$(command -v gitlab-ci-local)
 cat > "$scratch/bin/gitlab-ci-local" <<STUB
 #!/bin/sh
@@ -46,6 +58,7 @@ git config user.name 'Tally CI'
 git config user.email ci@tally.invalid
 git add .
 git update-ref HEAD "$(git commit-tree "$(git write-tree)" -m 'Test project')"
+printf '@echo off\r\n' > app/mvnw.cmd
 
 key="dummy-$(openssl rand -hex 16)"
 echo "$key" > "$scratch/canaries"
@@ -60,7 +73,7 @@ source_state() {
     git count-objects -v
 }
 
-attack() {
+run_attack() {
     local status=0
     source_state > "$scratch/before" || return 125
     SIGNING_DIR="$project/.signing" COSIGN_PASSWORD="$key" make attack "$@" > "$scratch/output" 2>&1 || status=$?
@@ -68,6 +81,14 @@ attack() {
     cmp "$scratch/before" "$scratch/after" || return 125
     test -z "$(ls -A "$TMPDIR")" || { echo 'Attack left temporary files' >&2; return 125; }
     return "$status"
+}
+
+attack() {
+    if [[ -n "${selected:-}" ]]; then
+        run_attack "ATTACKS=$selected" "$@"
+    else
+        run_attack "$@"
+    fi
 }
 
 must_fail() {
@@ -105,7 +126,8 @@ must_fail 'Usage: run-attack.sh' ATTACKS=
 
 attack SIGNING_DIR="$project/.signing" COSIGN_PASSWORD="$key" || { tail -n 30 "$scratch/output" >&2; exit 1; }
 grep -Fxq 'A01-secret blocked by gitleaks' "$scratch/output"
-grep -Fxq '1/1 attacks blocked' "$scratch/output"
+grep -Fxq 'A03-cve blocked by trivy-fs' "$scratch/output"
+grep -Fxq '2/2 attacks blocked' "$scratch/output"
 grep -Fxq 'control: gitleaks' "$evidence/result.yaml"
 grep -Fq 'attack=true' "$evidence/output/gitleaks.log"
 grep -Fq REDACTED "$evidence/output/gitleaks.log"
@@ -130,6 +152,7 @@ grep -Fxq '1/2 attacks blocked' "$scratch/output"
 
 inject=attacks/A01-secret/run.sh
 expected=attacks/A01-secret/expected.yaml
+selected=A01-secret
 echo 'git -C "$1" rev-parse HEAD' > "$inject"
 must_fail 'could not inject the change'
 echo "token=ghp_$(openssl rand -hex 18)" > existing-secret.txt
@@ -187,3 +210,31 @@ must_fail 'cleanup failed'
 restore
 
 echo 'Attack A01 and its negative checks passed'
+
+selected=A03-cve
+evidence=ci-output/attacks/A03-cve
+grep -Fxq 'control: trivy-fs' "$evidence/result.yaml"
+grep -Fxq 'path: app/pom.xml' "$evidence/result.yaml"
+grep -Fxq 'CVE-2021-44228 org.apache.logging.log4j:log4j-core 2.14.1' "$evidence/output/trivy-fs.log"
+inject=attacks/A03-cve/run.sh
+echo 'git -C "$1" rev-parse HEAD' > "$inject"
+must_fail 'could not inject the change'
+restore
+sed -i 's/2\.14\.1/2.17.1/' "$inject"
+must_fail 'could not inject the change'
+restore
+sed -i '/^git .* add /i\printf "changed\\n" >> "$clone/app/mvnw.cmd"' "$inject"
+must_fail 'could not inject the change'
+restore
+
+for replacement in 'CVE-2021-44228/CVE-2021-45046' 'log4j-core/log4j-api' '2\.14\.1/2.17.1' \
+    'pom\.xml/go.mod' '42 packages/0 packages'; do
+    sed -i "s/$replacement/" trivy-fixture.txt
+    must_fail 'trivy-fs did not report CVE-2021-44228 for org.apache.logging.log4j:log4j-core 2.14.1 in app/pom.xml'
+    restore
+done
+sed -i '/cat trivy-fixture.txt/d' .gitlab-ci.yml
+must_fail 'trivy-fs did not report CVE-2021-44228'
+restore
+
+echo 'Attack A03 evidence and negative checks passed'

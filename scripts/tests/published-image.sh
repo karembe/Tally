@@ -31,6 +31,17 @@ test "$(main_digest "$scratch/current")" = "$previous" || { echo 'feature-x chan
 test ! -e ci-output/deploy
 
 make --no-print-directory ci CI_BRANCH=main
+python3 - <<'PY'
+from pathlib import Path
+from xml.etree import ElementTree
+
+reports = Path("ci-output/artifacts/unit-test-local/app/target/surefire-reports")
+suites = [ElementTree.parse(report).getroot() for report in reports.glob("TEST-*.xml")]
+passed = sum(int(suite.attrib["tests"]) for suite in suites)
+if passed != 12 or any(int(suite.attrib[key]) for suite in suites for key in ("failures", "errors", "skipped")):
+    raise SystemExit("Expected 12 passing app tests in the main pipeline")
+print("All 12 app tests passed in the main pipeline")
+PY
 build=$(<ci-output/artifacts/build-image/build.env)
 digest=${build#IMAGE_DIGEST=}
 test "$(main_digest "$scratch/current")" = "$digest" || { echo 'tally:main is not the built image' >&2; exit 1; }
