@@ -44,6 +44,14 @@ cosign verify-attestation --key security/cosign.pub --insecure-ignore-tlog=true 
 
 CI jobs receive no signing variables or files. The local test job still runs as your user with Docker access, so it could read `.signing/` by its path. Run `make ci` and `make ci-attack` only on project code you trust.
 
+### Attacks
+
+`make attack` runs every attack in the `ATTACKS` list and prints how many were blocked. Each one adds a bad change to a temporary clone, runs `make ci-attack` on it with a clean environment, and passes only if the job in `expected.yaml` is the single failed job and its log reports the expected rule on that change. Your checkout does not change.
+
+A01 commits a random fake GitHub token, and gitleaks must block it. Redacted logs, reports and `result.yaml` are kept in `ci-output/attacks/A01-secret/`.
+
+To add an attack, create `attacks/<name>/` with `run.sh`, `expected.yaml` and `cleanup.sh`, then add the name to `ATTACKS` in the `Makefile`. `run.sh` receives the clone path and prints text that identifies its change in the job log.
+
 ### Image publishing
 
 Signing and publishing run on your machine after the pipeline, not as CI jobs. `make ci` reads the current branch before the pipeline starts. On `main`, once the signature and the attestation verify, `scripts/publish-image.sh` tags the same manifest as `tally:main` without a rebuild, checks the digest in the registry and writes `ci-output/deploy/helm/tally/values-image.yaml`. Every other branch, and a detached HEAD, is signed but not published. A failed job or verification stops before publishing.

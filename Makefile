@@ -5,12 +5,14 @@ export DOCKER_CONTEXT ?= default
 TOOLS := java mvn go docker kubectl helm k3d terraform ansible gitleaks jq semgrep trivy syft cosign \
          kyverno argocd k6 pre-commit gitlab-ci-local awslocal
 
-RUN_PIPELINE = bash scripts/ci.sh --network tally-ci \
+ATTACKS := A01-secret
+
+RUN_PIPELINE = bash '$(CURDIR)/scripts/ci.sh' --network tally-ci \
 	--volume tally-ci-cache:/tally-ci-cache --variable TRIVY_CACHE_DIR=/tally-ci-cache/trivy \
 	--variable TALLY_REGISTRY=tally-registry:5000 --variable BUILDKIT_HOST=tcp://tally-buildkit:1234 \
 	--variable TALLY_ATTACK=$(TALLY_ATTACK)
 
-.PHONY: help check-tools check check-teardown check-deploy-context check-ci-snapshot check-build-image check-image-reports check-signing check-publish check-published-image check-signed-image check-vulnerable-image ci ci-run ci-attack signing-key signing-ready buildkit ci-cache ci-clean hooks db run test registry cluster cluster-down up down smoke load deploy demo
+.PHONY: help check-tools check check-teardown check-deploy-context check-ci-snapshot check-build-image check-image-reports check-signing check-publish check-published-image check-signed-image check-vulnerable-image check-attack attack ci ci-run ci-attack signing-key signing-ready buildkit ci-cache ci-clean hooks db run test registry cluster cluster-down up down smoke load deploy demo
 
 help:
 	@echo "Tally"
@@ -18,6 +20,7 @@ help:
 	@echo "  make hooks        Install pre-commit hooks"
 	@echo "  make ci           Run the GitLab pipeline locally, sign the image, publish it on main"
 	@echo "  make ci-attack    Run the pipeline for an attack drill, without a signing key"
+	@echo "  make attack       Run the attacks and check that the right job blocks each one"
 	@echo "  make signing-key  Create the local image signing key"
 	@echo "  make buildkit     Start the rootless CI builder and registry"
 	@echo "  make ci-clean     Remove the CI builder and the CI caches"
@@ -43,7 +46,7 @@ check-tools:
 hooks:
 	pre-commit install
 
-check: check-teardown check-deploy-context check-ci-snapshot check-build-image check-image-reports check-signing check-publish check-published-image check-signed-image check-vulnerable-image
+check: check-teardown check-deploy-context check-ci-snapshot check-build-image check-image-reports check-signing check-publish check-attack check-published-image check-signed-image check-vulnerable-image attack
 
 check-teardown:
 	@set -e; stub=$$(mktemp -d); trap 'rm -rf "$$stub"' EXIT; \
@@ -80,6 +83,12 @@ check-publish:
 check-published-image: registry
 	@bash scripts/tests/published-image.sh
 
+check-attack:
+	@bash scripts/tests/attack.sh
+
+attack:
+	@bash attacks/run-attack.sh $(ATTACKS)
+
 signing-key:
 	@bash scripts/signing-key.sh create
 
@@ -97,7 +106,7 @@ ci-attack:
 	@unset $${!COSIGN_@} $${!SIGSTORE_@} $${!SIGNING_@}; $(MAKE) --no-print-directory ci-run TALLY_ATTACK=true
 
 ci-run: buildkit ci-cache
-	$(RUN_PIPELINE)
+	cd -- "$${PIPELINE_SOURCE:-.}" && $(RUN_PIPELINE)
 
 buildkit:
 	@bash scripts/ci-resources.sh buildkit
