@@ -44,6 +44,20 @@ cosign verify-attestation --key security/cosign.pub --insecure-ignore-tlog=true 
 
 CI jobs receive no signing variables or files. The local test job still runs as your user with Docker access, so it could read `.signing/` by its path. Run `make ci` and `make ci-attack` only on project code you trust.
 
+### Image publishing
+
+Signing and publishing run on your machine after the pipeline, not as CI jobs. `make ci` reads the current branch before the pipeline starts. On `main`, once the signature and the attestation verify, `scripts/publish-image.sh` tags the same manifest as `tally:main` without a rebuild, checks the digest in the registry and writes `ci-output/deploy/helm/tally/values-image.yaml`. Every other branch, and a detached HEAD, is signed but not published. A failed job or verification stops before publishing.
+
+Set `CI_BRANCH` to run the pipeline as another branch. It names a branch in the temporary snapshot only, your checkout does not change. `CI_BRANCH=main` publishes whatever is in your checkout.
+
+```sh
+CI_BRANCH=feature-x make ci
+CI_BRANCH=main make ci
+helm template tally deploy/helm/tally -f ci-output/deploy/helm/tally/values-image.yaml | grep image:
+```
+
+The values file stays in the ignored `ci-output/` directory. `make check` runs the pipeline as `feature-x` and as `main`, then puts back the `tally:main` tag it found. If there was none, the new tag stays.
+
 ### GitLab runners
 
 On GitLab, set `TALLY_REGISTRY` and `BUILDKIT_HOST` to endpoints the build runner can reach. The image jobs run only when `TALLY_REGISTRY` is set.

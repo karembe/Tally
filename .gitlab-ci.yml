@@ -6,7 +6,6 @@ stages:
   - build
   - sbom
   - image-scan
-  - publish
 
 workflow:
   rules:
@@ -18,10 +17,6 @@ workflow:
 default:
   image: alpine:3.22.2@sha256:4b7ce07002c69e8f3d704a9c5d6fd3053be500b7f1c69fc0d80990c2ad8dd412
   interruptible: true
-
-.placeholder:
-  script:
-    - echo "$CI_JOB_STAGE not implemented yet"
 
 gitleaks:
   stage: secrets
@@ -152,11 +147,3 @@ trivy-image:
       - trivy-image.json
       - trivy-image.txt
     expire_in: 30 days
-
-publish:
-  stage: publish
-  extends: .placeholder
-  rules:
-    - if: '$TALLY_ATTACK == "true"'
-      when: never
-    - if: '$TALLY_REGISTRY'

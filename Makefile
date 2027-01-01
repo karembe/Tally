@@ -5,13 +5,18 @@ export DOCKER_CONTEXT ?= default
 TOOLS := java mvn go docker kubectl helm k3d terraform ansible gitleaks jq semgrep trivy syft cosign \
          kyverno argocd k6 pre-commit gitlab-ci-local awslocal
 
-.PHONY: help check-tools check check-teardown check-deploy-context check-ci-snapshot check-build-image check-image-reports check-signing check-signed-image check-vulnerable-image ci ci-run ci-attack signing-key signing-ready buildkit ci-cache ci-clean hooks db run test registry cluster cluster-down up down smoke load deploy demo
+RUN_PIPELINE = bash scripts/ci.sh --network tally-ci \
+	--volume tally-ci-cache:/tally-ci-cache --variable TRIVY_CACHE_DIR=/tally-ci-cache/trivy \
+	--variable TALLY_REGISTRY=tally-registry:5000 --variable BUILDKIT_HOST=tcp://tally-buildkit:1234 \
+	--variable TALLY_ATTACK=$(TALLY_ATTACK)
+
+.PHONY: help check-tools check check-teardown check-deploy-context check-ci-snapshot check-build-image check-image-reports check-signing check-publish check-published-image check-signed-image check-vulnerable-image ci ci-run ci-attack signing-key signing-ready buildkit ci-cache ci-clean hooks db run test registry cluster cluster-down up down smoke load deploy demo
 
 help:
 	@echo "Tally"
 	@echo "  make check-tools  Verify local prerequisites"
 	@echo "  make hooks        Install pre-commit hooks"
-	@echo "  make ci           Run the GitLab pipeline locally, then sign the image"
+	@echo "  make ci           Run the GitLab pipeline locally, sign the image, publish it on main"
 	@echo "  make ci-attack    Run the pipeline for an attack drill, without a signing key"
 	@echo "  make signing-key  Create the local image signing key"
 	@echo "  make buildkit     Start the rootless CI builder and registry"
@@ -38,7 +43,7 @@ check-tools:
 hooks:
 	pre-commit install
 
-check: check-teardown check-deploy-context check-ci-snapshot check-build-image check-image-reports check-signing ci check-signed-image check-vulnerable-image
+check: check-teardown check-deploy-context check-ci-snapshot check-build-image check-image-reports check-signing check-publish check-published-image check-signed-image check-vulnerable-image
 
 check-teardown:
 	@set -e; stub=$$(mktemp -d); trap 'rm -rf "$$stub"' EXIT; \
@@ -69,24 +74,30 @@ check-signing:
 check-signed-image:
 	@bash scripts/tests/signed-image.sh
 
+check-publish:
+	@bash scripts/tests/publish-image.sh
+
+check-published-image: registry
+	@bash scripts/tests/published-image.sh
+
 signing-key:
 	@bash scripts/signing-key.sh create
 
 signing-ready:
 	@bash scripts/signing-key.sh check >/dev/null
 
-ci: signing-ready ci-run
-	@bash scripts/sign-image.sh
+ci: signing-ready buildkit ci-cache
+	@set -e; CI_BRANCH=$$(bash scripts/ci-branch.sh); export CI_BRANCH; \
+		$(RUN_PIPELINE); \
+		digest=$$(bash scripts/sign-image.sh); \
+		bash scripts/publish-image.sh "$$CI_BRANCH" "$$digest"
 
 ci-attack: MAKEOVERRIDES =
 ci-attack:
 	@unset $${!COSIGN_@} $${!SIGSTORE_@} $${!SIGNING_@}; $(MAKE) --no-print-directory ci-run TALLY_ATTACK=true
 
 ci-run: buildkit ci-cache
-	bash scripts/ci.sh --network tally-ci \
-		--volume tally-ci-cache:/tally-ci-cache --variable TRIVY_CACHE_DIR=/tally-ci-cache/trivy \
-		--variable TALLY_REGISTRY=tally-registry:5000 --variable BUILDKIT_HOST=tcp://tally-buildkit:1234 \
-		--variable TALLY_ATTACK=$(TALLY_ATTACK)
+	$(RUN_PIPELINE)
 
 buildkit:
 	@bash scripts/ci-resources.sh buildkit

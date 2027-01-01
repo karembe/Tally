@@ -11,7 +11,7 @@ if [[ $(git rev-parse --is-shallow-repository) != false ]]; then
 fi
 
 head=$(git rev-parse --verify 'HEAD^{commit}')
-branch=$(git symbolic-ref --quiet HEAD || test "$?" -eq 1)
+branch=refs/heads/$(bash "${0%/*}/ci-branch.sh")
 git clone --quiet --no-local --no-checkout --no-tags -- "$source_dir" "$snapshot"
 git -C "$snapshot" fetch --quiet --no-tags origin \
     '+refs/*:refs/tally-source/*' '^refs/stash' '+HEAD:refs/tally-source/HEAD'
@@ -46,7 +46,7 @@ if [[ "$tree" != "$(git -C "$snapshot" rev-parse "$head^{tree}")" ]]; then
     commit=$(git -C "$snapshot" commit-tree "$tree" -p "$head" -m 'Snapshot working tree')
 fi
 
-branch=${branch:-refs/heads/tally-snapshot}
+git -C "$snapshot" for-each-ref --format='delete %(refname)' refs/heads | git -C "$snapshot" update-ref --stdin
 git -C "$snapshot" update-ref "$branch" "$commit"
 git -C "$snapshot" symbolic-ref HEAD "$branch"
 if ! git -C "$snapshot" show-ref --verify --quiet refs/remotes/origin/main; then

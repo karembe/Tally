@@ -51,23 +51,20 @@ jq -se --arg image "tally-registry:5000/tally@$digest" 'length == 1 and (.[0]
     and all(.Results[].Vulnerabilities[]?; .Severity != "CRITICAL"))' "$scratch/trivy-image.json" >/dev/null ||
     fail 'the scan report does not clear the built image'
 
-curl --noproxy '*' --fail --silent --show-error --max-time 20 \
-    --header 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json' \
-    --header 'Accept: application/vnd.docker.distribution.manifest.v2+json' \
-    --output "$scratch/manifest" "http://localhost:5000/v2/tally/manifests/$commit" ||
+pushed=$(bash scripts/registry-manifest.sh get "$commit" "$scratch/manifest") ||
     fail 'the registry has no image for this commit'
-pushed=$(sha256sum < "$scratch/manifest")
-[[ "sha256:${pushed%% *}" == "$digest" ]] || fail 'the registry digest differs from the built image'
+[[ "$pushed" == "$digest" ]] || fail 'the registry digest differs from the built image'
 
 image="localhost:5000/tally@$digest"
 key=(--key "$signing_dir/cosign.key" --signing-config "$scratch/offline.json")
 trust=(--key security/cosign.pub --insecure-ignore-tlog=true)
 password=$(<"$signing_dir/cosign.password")
 cosign signing-config create --out "$scratch/offline.json"
-COSIGN_PASSWORD="$password" cosign sign "${key[@]}" "$image"
-COSIGN_PASSWORD="$password" cosign attest "${key[@]}" --type cyclonedx --predicate "$scratch/sbom.cdx.json" "$image"
+COSIGN_PASSWORD="$password" cosign sign "${key[@]}" "$image" >&2
+COSIGN_PASSWORD="$password" cosign attest "${key[@]}" --type cyclonedx --predicate "$scratch/sbom.cdx.json" "$image" >&2
 cosign verify "${trust[@]}" "$image" |
     jq -e 'any(.[]; .critical.type == "https://sigstore.dev/cosign/sign/v1")' >/dev/null ||
     fail 'the registry holds no image signature from this key'
 cosign verify-attestation "${trust[@]}" --type cyclonedx "$image" >/dev/null
-echo "Signed and verified $image"
+echo "Signed and verified $image" >&2
+echo "$digest"

@@ -14,7 +14,7 @@ if [[ -L "$output" ]]; then
     exit 1
 fi
 mkdir -p -- "$output"
-rm -rf -- "$output/artifacts" "$output/output" "$output/pipeline.log" "$output/commit"
+rm -rf -- "$output/artifacts" "$output/output" "$output/pipeline.log" "$output/commit" "$output/deploy"
 
 snapshot="$scratch/snapshot"
 bash "$root/scripts/ci-snapshot.sh" "$snapshot"

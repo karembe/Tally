@@ -49,7 +49,7 @@ signing-probe:
   environment: {name: signing}
   script: [env, 'echo "attack=$TALLY_ATTACK"']
 PIPELINE
-git init --quiet
+git init --quiet --initial-branch=feature
 git add .
 git -c user.name='Tally CI' -c user.email=ci@tally.invalid commit --quiet -m 'Test project'
 
@@ -142,7 +142,7 @@ mv "$scratch/signing" .signing
 sign() {
     bash scripts/sign-image.sh
 }
-sign >/dev/null
+test "$(sign)" = "sha256:$hex"
 SIGNED_TYPE=https://cyclonedx.org/bom must_fail 'holds no image signature' sign
 rm "$CALL_LOG"
 
