@@ -2,18 +2,18 @@ SHELL := /bin/bash
 
 export DOCKER_CONTEXT ?= default
 
-REGISTRY_IMAGE := registry:2.8.3@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
-
-TOOLS := java mvn go docker kubectl helm k3d terraform ansible gitleaks semgrep trivy syft cosign \
+TOOLS := java mvn go docker kubectl helm k3d terraform ansible gitleaks jq semgrep trivy syft cosign \
          kyverno argocd k6 pre-commit gitlab-ci-local awslocal
 
-.PHONY: help check-tools check check-teardown check-deploy-context check-ci-snapshot ci hooks db run test registry cluster cluster-down up down smoke load deploy demo
+.PHONY: help check-tools check check-teardown check-deploy-context check-ci-snapshot check-build-image ci buildkit ci-clean hooks db run test registry cluster cluster-down up down smoke load deploy demo
 
 help:
 	@echo "Tally"
 	@echo "  make check-tools  Verify local prerequisites"
 	@echo "  make hooks        Install pre-commit hooks"
 	@echo "  make ci           Run the GitLab pipeline locally"
+	@echo "  make buildkit     Start the rootless CI builder and registry"
+	@echo "  make ci-clean     Remove the CI builder and its cache"
 	@echo "  make check        Check local scripts and run local CI"
 	@echo "  make db           Start local Postgres (127.0.0.1:5433)"
 	@echo "  make run          Run the app with demo data on :8181"
@@ -36,7 +36,7 @@ check-tools:
 hooks:
 	pre-commit install
 
-check: check-teardown check-deploy-context check-ci-snapshot ci
+check: check-teardown check-deploy-context check-ci-snapshot check-build-image ci
 
 check-teardown:
 	@set -e; stub=$$(mktemp -d); trap 'rm -rf "$$stub"' EXIT; \
@@ -52,8 +52,18 @@ check-deploy-context:
 check-ci-snapshot:
 	@bash scripts/tests/ci-snapshot.sh
 
-ci:
-	bash scripts/ci.sh
+check-build-image:
+	@bash scripts/tests/build-image.sh
+
+ci: buildkit
+	bash scripts/ci.sh --network tally-ci \
+		--variable TALLY_REGISTRY=tally-registry:5000 --variable BUILDKIT_HOST=tcp://tally-buildkit:1234
+
+buildkit:
+	@bash scripts/ci-resources.sh buildkit
+
+ci-clean:
+	@bash scripts/ci-resources.sh clean
 
 db:
 	docker compose up -d --wait db
@@ -66,12 +76,7 @@ test:
 		DOCKER_HOST="$$host" ./app/mvnw -f app verify
 
 registry:
-	@docker container inspect tally-registry >/dev/null 2>&1 || docker run -d --name tally-registry --restart unless-stopped \
-		-p 127.0.0.1:5000:5000 -v tally-registry:/var/lib/registry $(REGISTRY_IMAGE) >/dev/null
-	@docker start tally-registry >/dev/null
-	@timeout 20s bash -c 'until docker exec tally-registry wget -q -T 2 -O /dev/null http://127.0.0.1:5000/v2/; do sleep 1; done' || \
-		{ echo "tally-registry did not become ready" >&2; exit 1; }
-	@echo "registry up on localhost:5000"
+	@bash scripts/ci-resources.sh registry
 
 cluster: registry
 	@docker network inspect tally-net >/dev/null 2>&1 || docker network create tally-net >/dev/null

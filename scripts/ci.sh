@@ -21,7 +21,7 @@ bash "$root/scripts/ci-snapshot.sh" "$snapshot"
 status=0
 (
     cd "$snapshot"
-    gitlab-ci-local --privileged --shell-executor-no-image --shell-isolation \
+    gitlab-ci-local --no-umask --shell-executor-no-image --shell-isolation \
         --home "$scratch" --state-dir .gitlab-ci-local --no-artifacts-to-source \
         --variable TALLY_LOCAL_CI=true --variable "DOCKER_CONTEXT=${DOCKER_CONTEXT:-default}" "$@"
 ) || status=$?

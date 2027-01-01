@@ -57,6 +57,8 @@ trivy-fs:
   image:
     name: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
     entrypoint: [""]
+  variables:
+    TRIVY_TIMEOUT: 15m
   script:
     - mkdir -p "$HOME/.m2"
     - cp security/maven-settings.xml "$HOME/.m2/settings.xml"
@@ -99,22 +101,39 @@ unit-test:
     DOCKER_TLS_VERIFY: "1"
     DOCKER_CERT_PATH: /certs/client
 
+.image-job:
+  rules:
+    - if: '$TALLY_REGISTRY'
+
 build-image:
   stage: build
-  extends: .placeholder
+  extends: .image-job
+  dependencies: []
+  image:
+    name: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
+    entrypoint: [""]
+    docker:
+      user: "1000:1000"
+  script:
+    - sh scripts/build-image.sh
+  artifacts:
+    paths:
+      - build.env
+    reports:
+      dotenv: build.env
 
 sbom:
   stage: sbom
-  extends: .placeholder
+  extends: [.placeholder, .image-job]
 
 trivy-image:
   stage: image-scan
-  extends: .placeholder
+  extends: [.placeholder, .image-job]
 
 cosign-sign:
   stage: sign
-  extends: .placeholder
+  extends: [.placeholder, .image-job]
 
 publish:
   stage: publish
-  extends: .placeholder
+  extends: [.placeholder, .image-job]

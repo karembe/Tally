@@ -13,7 +13,9 @@ case "$1 $2" in
   'network inspect') echo tally-registry ;;
   'build -q') echo other-cluster > "$STUB_DIR/current-context" ;;
   'image inspect') echo 'localhost:5000/tally@sha256:0123456789abcdef' ;;
-  'container inspect'|'start tally-registry'|'exec tally-registry'|'push -q') ;;
+  'container ls'|'volume ls') echo tally-registry ;;
+  'container inspect'|'volume inspect') echo 'project=tally tally-registry' ;;
+  'start tally-registry'|'exec tally-registry'|'push -q') ;;
   *) exit 1 ;;
 esac
 STUB
