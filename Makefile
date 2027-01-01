@@ -5,7 +5,7 @@ export DOCKER_CONTEXT ?= default
 TOOLS := java mvn go docker kubectl helm k3d terraform ansible gitleaks jq semgrep trivy syft cosign \
          kyverno argocd k6 pre-commit gitlab-ci-local awslocal
 
-.PHONY: help check-tools check check-teardown check-deploy-context check-ci-snapshot check-build-image ci buildkit ci-clean hooks db run test registry cluster cluster-down up down smoke load deploy demo
+.PHONY: help check-tools check check-teardown check-deploy-context check-ci-snapshot check-build-image check-image-reports check-vulnerable-image ci buildkit ci-cache ci-clean hooks db run test registry cluster cluster-down up down smoke load deploy demo
 
 help:
 	@echo "Tally"
@@ -13,7 +13,7 @@ help:
 	@echo "  make hooks        Install pre-commit hooks"
 	@echo "  make ci           Run the GitLab pipeline locally"
 	@echo "  make buildkit     Start the rootless CI builder and registry"
-	@echo "  make ci-clean     Remove the CI builder and its cache"
+	@echo "  make ci-clean     Remove the CI builder and the CI caches"
 	@echo "  make check        Check local scripts and run local CI"
 	@echo "  make db           Start local Postgres (127.0.0.1:5433)"
 	@echo "  make run          Run the app with demo data on :8181"
@@ -36,7 +36,7 @@ check-tools:
 hooks:
 	pre-commit install
 
-check: check-teardown check-deploy-context check-ci-snapshot check-build-image ci
+check: check-teardown check-deploy-context check-ci-snapshot check-build-image check-image-reports ci check-vulnerable-image
 
 check-teardown:
 	@set -e; stub=$$(mktemp -d); trap 'rm -rf "$$stub"' EXIT; \
@@ -55,12 +55,22 @@ check-ci-snapshot:
 check-build-image:
 	@bash scripts/tests/build-image.sh
 
-ci: buildkit
+check-image-reports:
+	@bash scripts/tests/image-reports.sh
+
+check-vulnerable-image: ci-cache
+	@bash scripts/tests/vulnerable-image.sh
+
+ci: buildkit ci-cache
 	bash scripts/ci.sh --network tally-ci \
+		--volume tally-ci-cache:/tally-ci-cache --variable TRIVY_CACHE_DIR=/tally-ci-cache/trivy \
 		--variable TALLY_REGISTRY=tally-registry:5000 --variable BUILDKIT_HOST=tcp://tally-buildkit:1234
 
 buildkit:
 	@bash scripts/ci-resources.sh buildkit
+
+ci-cache:
+	@bash scripts/ci-resources.sh cache
 
 ci-clean:
 	@bash scripts/ci-resources.sh clean

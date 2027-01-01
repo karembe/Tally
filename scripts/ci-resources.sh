@@ -88,6 +88,9 @@ start_registry() {
 }
 
 case "${1:-}" in
+    cache)
+        ensure_volume tally-ci-cache
+        ;;
     registry)
         start_registry
         ;;
@@ -126,16 +129,19 @@ case "${1:-}" in
     clean)
         builder=$(container_id tally-buildkit)
         volume_name tally-buildkit >/dev/null
+        volume_name tally-ci-cache >/dev/null
         if [[ -n "$builder" ]]; then
             docker container rm -f "$builder"
         fi
-        cache=$(volume_name tally-buildkit)
-        if [[ -n "$cache" ]]; then
-            docker volume rm "$cache"
-        fi
+        for name in tally-buildkit tally-ci-cache; do
+            cache=$(volume_name "$name")
+            if [[ -n "$cache" ]]; then
+                docker volume rm "$cache"
+            fi
+        done
         ;;
     *)
-        echo 'Usage: ci-resources.sh registry|buildkit|clean' >&2
+        echo 'Usage: ci-resources.sh registry|buildkit|cache|clean' >&2
         exit 2
         ;;
 esac

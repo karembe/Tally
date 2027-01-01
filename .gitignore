@@ -43,3 +43,6 @@ plan/
 /ci-output/
 gitleaks-report.json
 semgrep-report.json
+sbom.cdx.json
+trivy-image.json
+trivy-image.txt

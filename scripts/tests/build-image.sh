@@ -44,7 +44,7 @@ cat > docker <<'STUB'
 #!/bin/sh
 set -eu
 case "$1 $2" in
-    'container ls'|'volume ls') printf '%s\n' other-project tally-registry tally-buildkit ;;
+    'container ls'|'volume ls') printf '%s\n' other-project tally-registry tally-buildkit tally-ci-cache ;;
     'container inspect')
         case "$3" in
             --format) printf 'project=%s %s-id\n' "${CONTAINER_OWNER:-tally}" "${5#tally-}" ;;
@@ -77,7 +77,7 @@ for conflict in CONTAINER_OWNER VOLUME_OWNER; do
     test ! -e removed
 done
 make -s -C "$root" ci-clean
-printf 'container rm -f buildkit-id\nvolume rm tally-buildkit\n' | cmp - removed
+printf 'container rm -f buildkit-id\nvolume rm tally-buildkit\nvolume rm tally-ci-cache\n' | cmp - removed
 
 rm removed
 if REPLACE_CACHE=yes make -s -C "$root" ci-clean >error 2>&1; then

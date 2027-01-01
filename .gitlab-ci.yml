@@ -58,7 +58,7 @@ trivy-fs:
     name: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
     entrypoint: [""]
   variables:
-    TRIVY_TIMEOUT: 15m
+    TRIVY_TIMEOUT: 45m
   script:
     - mkdir -p "$HOME/.m2"
     - cp security/maven-settings.xml "$HOME/.m2/settings.xml"
@@ -124,11 +124,35 @@ build-image:
 
 sbom:
   stage: sbom
-  extends: [.placeholder, .image-job]
+  extends: .image-job
+  dependencies: [build-image]
+  image:
+    name: anchore/syft:v1.57.0-debug@sha256:b4bb1b42287176252af950fe601bda412ec66dd1ad56762735508eddb0e79dfa
+    entrypoint: [""]
+  script:
+    - sh scripts/sbom.sh "$TALLY_REGISTRY/tally@$IMAGE_DIGEST"
+  artifacts:
+    paths:
+      - sbom.cdx.json
+    expire_in: 30 days
 
 trivy-image:
   stage: image-scan
-  extends: [.placeholder, .image-job]
+  extends: .image-job
+  dependencies: [build-image]
+  image:
+    name: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+    entrypoint: [""]
+  variables:
+    TRIVY_TIMEOUT: 3h
+  script:
+    - sh scripts/trivy-image.sh "$TALLY_REGISTRY/tally@$IMAGE_DIGEST"
+  artifacts:
+    when: always
+    paths:
+      - trivy-image.json
+      - trivy-image.txt
+    expire_in: 30 days
 
 cosign-sign:
   stage: sign
