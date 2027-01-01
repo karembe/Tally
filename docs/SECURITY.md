@@ -22,9 +22,9 @@ or **detected** (it lands, and the system names it within seconds).
 
 | # | Compromised actor | Attack | Control | Outcome | Phase |
 |---|---|---|---|---|---|
-| A01 | Developer | commits a secret | gitleaks in pre-commit and CI | blocked | 3 |
+| A01 | Developer | commits a secret | gitleaks in pre-commit and CI | Docker-backed drill blocked by `gitleaks` (`github-pat`) | 3 |
 | A02 | Developer | pushes backdoored code | Semgrep rules, protected `main`, review | blocked | V2 |
-| A03 | Dependency | critical CVE | Trivy fs and image scan, expiring allow-list | blocked | 3 |
+| A03 | Dependency | adds Log4j Core 2.14.1 (CVE-2021-44228) | `trivy-fs` with an expiring allow-list | Docker-backed drill blocked by `trivy-fs` (CVE-2021-44228) | 3 |
 | A04 | Developer (IaC) | opens `0.0.0.0/0` or a public bucket | Checkov, Conftest on plan JSON | blocked | V2 |
 | A05 | CI / registry | deploys an unsigned image | Kyverno `verifyImages` (cosign) | blocked | 5 |
 | A06 | CI | signed image built outside `main` | Kyverno checks SLSA provenance | blocked | V2 |
@@ -41,7 +41,8 @@ or **detected** (it lands, and the system names it within seconds).
 Each actor holds one kind of power. The controls make sure that power ends where the next actor's begins.
 
 - **Developer → CI.** A developer controls source code, not what gets built. CI re-runs every check, so skipping a local hook gains nothing.
-- **CI → cluster.** CI can sign images, but only for builds of `main` by the trusted builder. The cluster checks the signature and provenance itself, at admission.
+- **CI → local signer.** The host signs successful builds by digest using the key in the ignored `.signing/` directory. Only the public key is tracked. Host test jobs run as the local user and can access its files, so this setup requires trusted source code.
+- **Local signer → registry.** The image signature binds the trusted key to the digest. The CycloneDX SBOM inventories packages, and the signed attestation binds that inventory to the digest. The local registry stores both. Verification uses `security/cosign.pub` and runs without a transparency log. Only `main` publishes the verified digest as `tally:main`.
 - **Cluster admin → workload.** Admins can change cluster objects, but admission policy still refuses unsigned or privileged workloads, and runtime detection reports interactive access.
 - **App → database.** The app's database role can insert events but cannot update or delete them.
 - **DBA → history.** A DBA can rewrite any table, but cannot rewrite heads already signed by KMS and locked in S3. The verifier trusts only those.

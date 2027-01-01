@@ -1,24 +1,149 @@
-# Phase 0: secret scanning only. Full pipeline arrives in Phase 2.
-
 stages:
   - secrets
+  - sast
+  - deps
+  - test
+  - build
+  - sbom
+  - image-scan
 
 workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
     - if: $CI_COMMIT_BRANCH
+
+default:
+  image: alpine:3.22.2@sha256:4b7ce07002c69e8f3d704a9c5d6fd3053be500b7f1c69fc0d80990c2ad8dd412
+  interruptible: true
 
 gitleaks:
   stage: secrets
   image:
-    name: zricethezav/gitleaks:v8.30.1
+    name: zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
     entrypoint: [""]
   variables:
     GIT_DEPTH: 0   # full history, so secrets in older commits are found too
   script:
-    - gitleaks git --redact --verbose --report-format json --report-path gitleaks-report.json .
+    - sh scripts/gitleaks-scan.sh
   artifacts:
     when: always
     paths:
       - gitleaks-report.json
+    expire_in: 30 days
+
+semgrep:
+  stage: sast
+  image:
+    name: semgrep/semgrep:1.148.0@sha256:e6412b2246619ab86140a44b96d9a4b12be2ed845c24f95b628922e5f86d14a1
+    entrypoint: [""]
+  script:
+    - semgrep scan --metrics=off --no-git-ignore --config p/java --config p/secrets --config security/semgrep/ --severity ERROR --error --json --output semgrep-report.json .
+  artifacts:
+    when: always
+    paths:
+      - semgrep-report.json
+    expire_in: 30 days
+
+trivy-fs:
+  stage: deps
+  image:
+    name: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+    entrypoint: [""]
+  variables:
+    TRIVY_TIMEOUT: 45m
+  script:
+    - mkdir -p "$HOME/.m2"
+    - cp security/maven-settings.xml "$HOME/.m2/settings.xml"
+    - sh scripts/trivy-deps.sh
+
+.maven-test:
+  stage: test
+  script:
+    - ./app/mvnw -B -f app clean verify
+  artifacts:
+    when: always
+    paths:
+      - app/target/surefire-reports/TEST-*.xml
+    reports:
+      junit: app/target/surefire-reports/TEST-*.xml
+
+unit-test-local:
+  extends: .maven-test
+  inherit:
+    default: [interruptible]
+  rules:
+    - if: '$TALLY_LOCAL_CI == "true"'
+  before_script:
+    - DOCKER_HOST=$(docker context inspect "${DOCKER_CONTEXT:-default}" --format '{{.Endpoints.docker.Host}}')
+    - export DOCKER_HOST
+
+unit-test:
+  extends: .maven-test
+  rules:
+    - if: '$TALLY_LOCAL_CI == "true"'
+      when: never
+    - when: on_success
+  image: eclipse-temurin:21-jdk@sha256:8ad118b146aa92da815b576441acd6b42b38236797ad0b6edc8c200b85bb0734
+  services:
+    - name: docker:29.5.3-dind@sha256:7278248384185bcbb54c7a76b2f0a7d354c4aac920605cc1ab48968d961052fb
+      alias: docker
+  variables:
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_CERTDIR: /certs
+    DOCKER_TLS_VERIFY: "1"
+    DOCKER_CERT_PATH: /certs/client
+
+.image-job:
+  rules:
+    - if: '$TALLY_REGISTRY'
+
+build-image:
+  stage: build
+  extends: .image-job
+  dependencies: []
+  image:
+    name: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
+    entrypoint: [""]
+    docker:
+      user: "1000:1000"
+  script:
+    - sh scripts/build-image.sh
+  artifacts:
+    paths:
+      - build.env
+    reports:
+      dotenv: build.env
+
+sbom:
+  stage: sbom
+  extends: .image-job
+  dependencies: [build-image]
+  image:
+    name: anchore/syft:v1.57.0-debug@sha256:b4bb1b42287176252af950fe601bda412ec66dd1ad56762735508eddb0e79dfa
+    entrypoint: [""]
+  script:
+    - sh scripts/sbom.sh "$TALLY_REGISTRY/tally@$IMAGE_DIGEST"
+  artifacts:
+    paths:
+      - sbom.cdx.json
+    expire_in: 30 days
+
+trivy-image:
+  stage: image-scan
+  extends: .image-job
+  dependencies: [build-image]
+  image:
+    name: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+    entrypoint: [""]
+  variables:
+    TRIVY_TIMEOUT: 3h
+  script:
+    - sh scripts/trivy-image.sh "$TALLY_REGISTRY/tally@$IMAGE_DIGEST"
+  artifacts:
+    when: always
+    paths:
+      - trivy-image.json
+      - trivy-image.txt
     expire_in: 30 days

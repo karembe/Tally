@@ -1,0 +1,4 @@
+outcome: blocked
+control: gitleaks
+rule: github-pat
+path: deploy/registry-token.txt

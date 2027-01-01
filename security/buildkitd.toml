@@ -1,0 +1,3 @@
+[worker.oci]
+reservedSpace = "512MB"
+maxUsedSpace = "3GB"

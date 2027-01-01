@@ -22,7 +22,7 @@ detected, median time-to-detect under 10 s, evidence report generated automatica
 | 0 | Foundations | tools, docs, threat model, ADRs, pre-commit, local CI | project understood in 5 min; secret blocked locally |
 | 1 | Ledger core | accounts, idempotent double-entry transfers, row locking, append-only hash-chained events | concurrency, replay and crash tests green |
 | 2 | Run it | distroless image, k3s, Helm, CloudNativePG, `make up` | `make up && make smoke` from clean |
-| 3 | Secure pipeline | gitleaks, Semgrep, Trivy, SBOM, cosign sign and attest | A01, A03 blocked |
+| 3 | Secure pipeline | gitleaks, Semgrep, Trivy, SBOM, cosign sign and attest | Complete. `make check` passed all 12 app tests, verified the published `main` digest and confirmed both blocks (A01 by `gitleaks`, A03 by `trivy-fs`). |
 | 4 | Tamper evidence | Merkle checkpoints, KMS-signed heads, Object Lock anchor, Go verifier | A10, A11 detected, exact event named |
 | 5 | MVP | Argo CD, Kyverno, Pod Security, backup and restore drill, attack runner, evidence report, Grafana | `make attack` 6/6 |
 | 6 | Public | README numbers, demo video, GitLab with GitHub mirror, keyless signing | pipeline green on GitLab |

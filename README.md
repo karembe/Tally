@@ -30,7 +30,7 @@ Nothing below is claimed until its checkpoint is green. See [ROADMAP](docs/ROADM
 | Append-only, hash-chained event log | planned |
 | Signed Merkle checkpoints anchored in S3 Object Lock | planned |
 | Independent Go verifier and `tally` CLI | planned |
-| Secure pipeline: secrets, SAST, deps, SBOM, image scan, cosign | secret scanning only |
+| Secure pipeline (secrets, SAST, dependencies, SBOM, image scan, cosign) | Phase 3 complete |
 | Signed-image admission (Kyverno) and Pod Security `restricted` | planned |
 | Backup, restore and verified recovery drill | planned |
 | Scripted attack suite with evidence report | planned |
@@ -49,6 +49,11 @@ docs/         roadmap, architecture, security, runbook, ADRs
 ```
 
 ## Docs
+
+With Docker running and the [local signing key provisioned](docs/RUNBOOK.md#image-signing), run
+`make check`. The phase 3 run passed all 12 app tests, published the `main` image and verified
+its signature and SBOM attestation by digest. Both attacks were blocked (2/2).
+`gitleaks` caught A01 and `trivy-fs` caught A03.
 
 - [Roadmap](docs/ROADMAP.md)
 - [Security and threat model](docs/SECURITY.md)

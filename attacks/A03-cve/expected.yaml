@@ -1,0 +1,6 @@
+outcome: blocked
+control: trivy-fs
+rule: CVE-2021-44228
+path: app/pom.xml
+package: org.apache.logging.log4j:log4j-core
+version: 2.14.1
