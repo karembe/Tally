@@ -26,8 +26,8 @@ Nothing below is claimed until its checkpoint is green. See [ROADMAP](docs/ROADM
 
 | Capability | Status |
 |---|---|
-| Idempotent, concurrency-safe double-entry transfers | planned |
-| Append-only, hash-chained event log | planned |
+| Idempotent, concurrency-safe double-entry transfers | Phase 1 complete |
+| Append-only, hash-chained event log | Phase 1 complete |
 | Signed Merkle checkpoints anchored in S3 Object Lock | planned |
 | Independent Go verifier and `tally` CLI | planned |
 | Secure pipeline (secrets, SAST, dependencies, SBOM, image scan, cosign) | Phase 3 complete |
@@ -39,12 +39,12 @@ Nothing below is claimed until its checkpoint is green. See [ROADMAP](docs/ROADM
 
 ```
 app/          Spring Boot ledger
-verifier/     Go verifier and tally CLI
-deploy/       Helm, Argo CD, Kyverno policies
-infra/        Terraform (cloud), Ansible (node bootstrap)
-monitoring/   Prometheus, Grafana, alerts
+deploy/       Helm chart, CloudNativePG, k3d profile
+infra/        notes on Ansible node bootstrap
 attacks/      scripted attacks and expected outcomes
 load/         k6 load tests
+scripts/      pipeline, signing and local cluster scripts
+security/     public signing key, scan rules and exceptions
 docs/         roadmap, architecture, security, runbook, ADRs
 ```
 
