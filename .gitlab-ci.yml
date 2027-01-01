@@ -6,7 +6,6 @@ stages:
   - build
   - sbom
   - image-scan
-  - sign
   - publish
 
 workflow:
@@ -154,10 +153,10 @@ trivy-image:
       - trivy-image.txt
     expire_in: 30 days
 
-cosign-sign:
-  stage: sign
-  extends: [.placeholder, .image-job]
-
 publish:
   stage: publish
-  extends: [.placeholder, .image-job]
+  extends: .placeholder
+  rules:
+    - if: '$TALLY_ATTACK == "true"'
+      when: never
+    - if: '$TALLY_REGISTRY'

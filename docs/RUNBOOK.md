@@ -24,6 +24,28 @@ An empty OS or Java inventory fails both jobs. A critical finding fails the imag
 
 Both Trivy jobs share the `tally-ci-cache` volume. Trivy refreshes the vulnerability database daily and the Java database every three days. Before each scan, `scripts/trivy-db.sh` checks that the databases recognise a known vulnerable package and a known jar. If not, it downloads them again, and the job fails if they still do not work. The first image scan downloads about 1 GB for the Java database.
 
+### Image signing
+
+Run `make signing-key` once. It writes the private key and a random password to `.signing/`, which Git ignores, and the public key to `security/cosign.pub`. Commit only the public key. The command never replaces an existing key. Back up `.signing/` somewhere safe and copy it to each checkout that signs, keeping mode 700 on the directory and 600 on the files. To rotate the key, remove both `.signing/` and `security/cosign.pub`, then run it again. Older signatures stop verifying.
+
+`SIGNING_DIR` can select another directory inside `.signing/`. Every other path is refused.
+
+`make ci` checks the key, runs the pipeline, then runs `scripts/sign-image.sh` from your checkout. The script requires every security, test and image job to have passed, and the digest to match in `build.env`, the SBOM, the scan report and the registry. It then signs the digest, attests the SBOM and verifies both. Nothing is sent to a public transparency log, so verification needs `--insecure-ignore-tlog=true`.
+
+```sh
+. ci-output/artifacts/build-image/build.env
+cosign verify --key security/cosign.pub --insecure-ignore-tlog=true "localhost:5000/tally@$IMAGE_DIGEST"
+cosign verify-attestation --key security/cosign.pub --insecure-ignore-tlog=true --type cyclonedx "localhost:5000/tally@$IMAGE_DIGEST"
+```
+
+`cosign verify` also accepts an attestation. A real image signature has the type `https://sigstore.dev/cosign/sign/v1` in its output.
+
+`make ci-attack` runs the same pipeline for attack drills. It needs no key, ignores `SIGNING_DIR`, and never signs or publishes.
+
+CI jobs receive no signing variables or files. The local test job still runs as your user with Docker access, so it could read `.signing/` by its path. Run `make ci` and `make ci-attack` only on project code you trust.
+
+### GitLab runners
+
 On GitLab, set `TALLY_REGISTRY` and `BUILDKIT_HOST` to endpoints the build runner can reach. The image jobs run only when `TALLY_REGISTRY` is set.
 
 Run `make ci-clean` to remove the builder, its cache and the Trivy databases. The registry, stored images, and network remain available. Startup refuses an existing registry, builder, cache volume, or CI network without the `project=tally` label. It also refuses a builder whose configuration differs from the script, for example one created from another checkout: run `make ci-clean`, then `make buildkit`. If an older setup left an unlabelled resource behind, check who owns it before migrating it.
